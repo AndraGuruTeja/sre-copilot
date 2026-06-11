@@ -1,0 +1,63 @@
+# =============================================================================
+# Helm Chart Metadata for AI-Powered SRE Copilot
+# Defines chart identity, version, and maintainer information
+# =============================================================================
+apiVersion: v2
+
+# Chart name - used as the default release name
+name: sre-copilot
+
+# Human-readable description
+description: >
+  AI-Powered SRE Copilot - An intelligent Site Reliability Engineering assistant
+  that leverages Google Gemini LLM and RAG (Retrieval-Augmented Generation) to
+  provide contextual answers from your runbooks, incident reports, and SRE documentation.
+  Includes full observability stack with Prometheus, Grafana, and Loki.
+
+# Chart type: application (deployable) or library (shared utilities)
+type: application
+
+# Chart version - increment on every chart change (SemVer 2)
+version: 1.0.0
+
+# Application version being packaged
+appVersion: "1.0.0"
+
+# Keywords for discoverability in Helm Hub / Artifact Hub
+keywords:
+  - sre
+  - ai
+  - devops
+  - copilot
+  - rag
+  - llm
+  - gemini
+  - observability
+  - chromadb
+  - fastapi
+
+# Maintainer contact information
+maintainers:
+  - name: SRE Team
+    email: sre@example.com
+    url: https://example.com/sre
+
+# Home page for this chart
+home: https://github.com/example/sre-copilot
+
+# Source code repositories
+sources:
+  - https://github.com/example/sre-copilot
+
+# Chart icon URL
+icon: https://example.com/sre-copilot-icon.png
+
+# Annotations for Artifact Hub
+annotations:
+  artifacthub.io/category: ai-machine-learning
+  artifacthub.io/license: MIT
+  artifacthub.io/prerelease: "false"
+  artifacthub.io/changes: |
+    - Initial release of SRE Copilot Helm chart
+    - Includes backend, frontend, and ChromaDB deployments
+    - Full observability stack integration

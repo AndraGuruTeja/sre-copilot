@@ -1,0 +1,49 @@
+# =============================================================================
+# Grafana Datasource Provisioning for AI-Powered SRE Copilot
+# Automatically configures Prometheus and Loki on startup
+# =============================================================================
+
+apiVersion: 1
+
+# Datasources to be automatically added to Grafana
+datasources:
+
+  # ---------------------------------------------------------------------------
+  # Prometheus - Primary metrics datasource
+  # ---------------------------------------------------------------------------
+  - name: Prometheus
+    type: prometheus
+    uid: prometheus-uid
+    url: http://prometheus:9090
+    access: proxy
+    isDefault: true
+    editable: true
+    jsonData:
+      httpMethod: POST
+      timeInterval: "15s"
+      queryTimeout: "60s"
+      exemplarTraceIdDestinations:
+        - name: traceID
+          datasourceUid: tempo-uid
+      incrementalQuerying: true
+      cacheLevel: "High"
+    version: 1
+
+  # ---------------------------------------------------------------------------
+  # Loki - Log aggregation datasource
+  # ---------------------------------------------------------------------------
+  - name: Loki
+    type: loki
+    uid: loki-uid
+    url: http://loki:3100
+    access: proxy
+    isDefault: false
+    editable: true
+    jsonData:
+      maxLines: 1000
+      derivedFields:
+        - datasourceUid: prometheus-uid
+          matcherRegex: "request_id=(\\w+)"
+          name: RequestID
+          url: "$${__value.raw}"
+    version: 1

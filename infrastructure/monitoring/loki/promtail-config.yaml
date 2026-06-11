@@ -1,0 +1,149 @@
+# =============================================================================
+# Promtail Configuration for AI-Powered SRE Copilot
+# Collects logs from host filesystem and Docker containers, ships to Loki
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Server Configuration - Promtail's own HTTP server
+# -----------------------------------------------------------------------------
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+  log_level: info
+
+# -----------------------------------------------------------------------------
+# Positions File - Tracks read positions to avoid re-reading logs on restart
+# -----------------------------------------------------------------------------
+positions:
+  filename: /tmp/positions.yaml
+
+# -----------------------------------------------------------------------------
+# Clients - Loki endpoints to push logs to
+# -----------------------------------------------------------------------------
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+    # Tenant ID for multi-tenant setups (leave as 'fake' for single tenant)
+    tenant_id: fake
+    # Retry configuration
+    backoff_config:
+      min_period: 500ms
+      max_period: 5m
+      max_retries: 10
+    # Timeout for sending batches
+    timeout: 10s
+    # Batch configuration
+    batchwait: 1s
+    batchsize: 1048576  # 1MB batch size
+
+# -----------------------------------------------------------------------------
+# Scrape Configurations
+# Defines what logs to collect and how to label them
+# -----------------------------------------------------------------------------
+scrape_configs:
+
+  # ---------------------------------------------------------------------------
+  # Host system logs - Collect all .log files from /var/log
+  # ---------------------------------------------------------------------------
+  - job_name: sre-copilot
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: sre-copilot
+          environment: production
+          component: host
+          __path__: /var/log/*.log
+
+    # Pipeline stages - Transform log lines before sending to Loki
+    pipeline_stages:
+      # Parse JSON logs if present
+      - match:
+          selector: '{job="sre-copilot"}'
+          stages:
+            - json:
+                expressions:
+                  level: level
+                  timestamp: timestamp
+                  message: message
+                  service: service
+                  request_id: request_id
+            - labels:
+                level:
+                service:
+            - timestamp:
+                source: timestamp
+                format: RFC3339Nano
+                fallback_formats:
+                  - "2006-01-02T15:04:05Z"
+                  - "2006-01-02 15:04:05"
+            - output:
+                source: message
+
+  # ---------------------------------------------------------------------------
+  # Docker container logs - Collect logs from all Docker containers
+  # ---------------------------------------------------------------------------
+  - job_name: docker-containers
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: docker
+          environment: production
+          __path__: /var/lib/docker/containers/*/*.log
+
+    pipeline_stages:
+      # Parse Docker JSON log format
+      - json:
+          expressions:
+            output: log
+            stream: stream
+            timestamp: time
+      # Extract docker container metadata from filename
+      - regex:
+          expression: '/var/lib/docker/containers/(?P<container_id>[^/]+)/'
+          source: filename
+      - labels:
+          stream:
+          container_id:
+      - timestamp:
+          source: timestamp
+          format: RFC3339Nano
+      - output:
+          source: output
+      # Drop empty log lines
+      - drop:
+          expression: "^\\s*$"
+          drop_counter_reason: empty_line
+
+  # ---------------------------------------------------------------------------
+  # SRE Copilot Backend specific logs
+  # ---------------------------------------------------------------------------
+  - job_name: sre-copilot-backend
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: sre-copilot-backend
+          environment: production
+          service: backend
+          __path__: /var/log/sre-copilot/backend*.log
+
+    pipeline_stages:
+      - json:
+          expressions:
+            level: level
+            message: message
+            request_id: request_id
+            endpoint: endpoint
+            duration_ms: duration_ms
+      - labels:
+          level:
+          endpoint:
+      - metrics:
+          http_log_messages_total:
+            type: Counter
+            description: "Total number of log messages"
+            prefix: promtail_
+            source: level
+            config:
+              action: inc

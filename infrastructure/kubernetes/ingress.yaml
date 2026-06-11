@@ -1,0 +1,115 @@
+# =============================================================================
+# Kubernetes Ingress for AI-Powered SRE Copilot
+# Routes external traffic to frontend and backend services
+# Requires: nginx-ingress-controller, cert-manager with letsencrypt-prod issuer
+# =============================================================================
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sre-copilot-ingress
+  namespace: sre-copilot
+  labels:
+    app: sre-copilot
+    component: ingress
+    version: "1.0.0"
+  annotations:
+    # ---------------------------------------------------------------------------
+    # NGINX Ingress Controller Annotations
+    # ---------------------------------------------------------------------------
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "120"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "120"
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "30"
+
+    # WebSocket support for Streamlit
+    nginx.ingress.kubernetes.io/proxy-http-version: "1.1"
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      proxy_set_header Upgrade $http_upgrade;
+      proxy_set_header Connection "upgrade";
+
+    # Rate limiting
+    nginx.ingress.kubernetes.io/limit-rps: "30"
+    nginx.ingress.kubernetes.io/limit-connections: "10"
+
+    # CORS
+    nginx.ingress.kubernetes.io/enable-cors: "true"
+    nginx.ingress.kubernetes.io/cors-allow-origin: "https://sre-copilot.example.com"
+
+    # ---------------------------------------------------------------------------
+    # cert-manager Annotations for automatic TLS certificate provisioning
+    # ---------------------------------------------------------------------------
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    cert-manager.io/acme-challenge-type: "http01"
+
+    # ---------------------------------------------------------------------------
+    # Custom headers
+    # ---------------------------------------------------------------------------
+    nginx.ingress.kubernetes.io/server-snippet: |
+      add_header X-Frame-Options "SAMEORIGIN" always;
+      add_header X-XSS-Protection "1; mode=block" always;
+      add_header X-Content-Type-Options "nosniff" always;
+      add_header Referrer-Policy "no-referrer-when-downgrade" always;
+
+spec:
+  ingressClassName: nginx
+
+  # ---------------------------------------------------------------------------
+  # TLS Configuration - cert-manager will auto-provision this certificate
+  # ---------------------------------------------------------------------------
+  tls:
+    - hosts:
+        - sre-copilot.example.com
+      secretName: sre-copilot-tls
+
+  # ---------------------------------------------------------------------------
+  # Routing Rules
+  # ---------------------------------------------------------------------------
+  rules:
+    - host: sre-copilot.example.com
+      http:
+        paths:
+          # Backend API - all /api/* routes to the FastAPI backend
+          - path: /api/
+            pathType: Prefix
+            backend:
+              service:
+                name: sre-copilot-backend-service
+                port:
+                  number: 8000
+
+          # Backend metrics and health (direct access)
+          - path: /metrics
+            pathType: Exact
+            backend:
+              service:
+                name: sre-copilot-backend-service
+                port:
+                  number: 8000
+
+          - path: /health
+            pathType: Prefix
+            backend:
+              service:
+                name: sre-copilot-backend-service
+                port:
+                  number: 8000
+
+          - path: /docs
+            pathType: Prefix
+            backend:
+              service:
+                name: sre-copilot-backend-service
+                port:
+                  number: 8000
+
+          # Frontend - all other routes to the Streamlit frontend
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: sre-copilot-frontend-service
+                port:
+                  number: 8501

@@ -1,0 +1,62 @@
+# =============================================================================
+# Kubernetes Namespace for AI-Powered SRE Copilot
+# Isolates all SRE Copilot resources in a dedicated namespace
+# =============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sre-copilot
+  labels:
+    app: sre-copilot
+    version: "1.0.0"
+    environment: production
+    managed-by: kubectl
+  annotations:
+    description: "Namespace for the AI-Powered SRE Copilot application"
+    contact: "sre@example.com"
+---
+# Optional: ResourceQuota to prevent runaway resource consumption
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: sre-copilot-quota
+  namespace: sre-copilot
+  labels:
+    app: sre-copilot
+spec:
+  hard:
+    # Compute resources
+    requests.cpu: "4"
+    requests.memory: 8Gi
+    limits.cpu: "16"
+    limits.memory: 32Gi
+    # Object count limits
+    pods: "50"
+    services: "20"
+    persistentvolumeclaims: "10"
+    secrets: "20"
+    configmaps: "20"
+---
+# Optional: LimitRange to set default resource limits for pods
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: sre-copilot-limits
+  namespace: sre-copilot
+  labels:
+    app: sre-copilot
+spec:
+  limits:
+    - type: Container
+      default:
+        cpu: "500m"
+        memory: 512Mi
+      defaultRequest:
+        cpu: "100m"
+        memory: 128Mi
+      max:
+        cpu: "2"
+        memory: 4Gi
+      min:
+        cpu: "50m"
+        memory: 64Mi

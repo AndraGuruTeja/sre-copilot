@@ -1,0 +1,182 @@
+# =============================================================================
+# Kubernetes Deployment + Service for SRE Copilot Frontend (Streamlit)
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Frontend Deployment
+# -----------------------------------------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sre-copilot-frontend
+  namespace: sre-copilot
+  labels:
+    app: sre-copilot
+    component: frontend
+    version: "1.0.0"
+  annotations:
+    description: "Streamlit frontend for the AI-Powered SRE Copilot"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sre-copilot
+      component: frontend
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: sre-copilot
+        component: frontend
+        version: "1.0.0"
+      annotations:
+        description: "Streamlit frontend pod"
+    spec:
+      terminationGracePeriodSeconds: 30
+
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+
+      serviceAccountName: sre-copilot-frontend-sa
+
+      containers:
+        - name: frontend
+          image: sre-copilot-frontend:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8501
+              protocol: TCP
+
+          # ---------------------------------------------------------------------------
+          # Environment Variables
+          # ---------------------------------------------------------------------------
+          env:
+            - name: BACKEND_URL
+              value: "http://sre-copilot-backend-service:8000"
+            - name: STREAMLIT_SERVER_PORT
+              value: "8501"
+            - name: STREAMLIT_SERVER_ADDRESS
+              value: "0.0.0.0"
+            - name: STREAMLIT_SERVER_HEADLESS
+              value: "true"
+            - name: STREAMLIT_BROWSER_GATHER_USAGE_STATS
+              value: "false"
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+
+          # ---------------------------------------------------------------------------
+          # Resource Requests and Limits
+          # ---------------------------------------------------------------------------
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "1Gi"
+
+          # ---------------------------------------------------------------------------
+          # Liveness Probe
+          # ---------------------------------------------------------------------------
+          livenessProbe:
+            httpGet:
+              path: /_stcore/health
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 10
+            successThreshold: 1
+            failureThreshold: 3
+
+          # ---------------------------------------------------------------------------
+          # Readiness Probe
+          # ---------------------------------------------------------------------------
+          readinessProbe:
+            httpGet:
+              path: /_stcore/health
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 5
+            successThreshold: 1
+            failureThreshold: 3
+
+          # ---------------------------------------------------------------------------
+          # Startup Probe
+          # ---------------------------------------------------------------------------
+          startupProbe:
+            httpGet:
+              path: /_stcore/health
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            successThreshold: 1
+            failureThreshold: 12
+
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop:
+                - ALL
+
+---
+# -----------------------------------------------------------------------------
+# Frontend Service - ClusterIP for internal routing through Ingress
+# -----------------------------------------------------------------------------
+apiVersion: v1
+kind: Service
+metadata:
+  name: sre-copilot-frontend-service
+  namespace: sre-copilot
+  labels:
+    app: sre-copilot
+    component: frontend
+    version: "1.0.0"
+  annotations:
+    description: "ClusterIP service for the SRE Copilot Streamlit frontend"
+spec:
+  type: ClusterIP
+  selector:
+    app: sre-copilot
+    component: frontend
+  ports:
+    - name: http
+      protocol: TCP
+      port: 8501
+      targetPort: http
+  sessionAffinity: ClientIP    # Sticky sessions for Streamlit WebSocket connections
+  sessionAffinityConfig:
+    clientIP:
+      timeoutSeconds: 3600     # 1 hour sticky session
+
+---
+# -----------------------------------------------------------------------------
+# ServiceAccount for frontend workload
+# -----------------------------------------------------------------------------
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sre-copilot-frontend-sa
+  namespace: sre-copilot
+  labels:
+    app: sre-copilot
+    component: frontend

@@ -1,0 +1,65 @@
+:root {
+    --bg-color: #0a0e1a;
+    --text-color: #e2e8f0;
+    --accent-cyan: #00d4ff;
+    --accent-violet: #7c3aed;
+    --card-bg: rgba(255, 255, 255, 0.05);
+}
+
+.stApp {
+    background-color: var(--bg-color);
+    color: var(--text-color);
+}
+
+.stSidebar {
+    background-color: #050811 !important;
+}
+
+h1, h2, h3, h4, h5, h6 {
+    color: var(--text-color) !important;
+    font-family: 'Inter', sans-serif !important;
+}
+
+/* Chat Message Styles */
+.user-msg {
+    background: linear-gradient(135deg, rgba(124, 58, 237, 0.2), rgba(124, 58, 237, 0.05));
+    border-radius: 12px;
+    padding: 15px;
+    margin-bottom: 10px;
+    border: 1px solid rgba(124, 58, 237, 0.3);
+}
+
+.assistant-msg {
+    background: var(--card-bg);
+    border-radius: 12px;
+    padding: 15px;
+    margin-bottom: 10px;
+    border: 1px solid rgba(0, 212, 255, 0.2);
+    border-left: 3px solid var(--accent-cyan);
+}
+
+/* Buttons */
+.stButton > button {
+    background-color: transparent;
+    border: 1px solid var(--accent-cyan);
+    color: var(--accent-cyan);
+    border-radius: 8px;
+    transition: all 0.3s ease;
+}
+
+.stButton > button:hover {
+    background-color: rgba(0, 212, 255, 0.1);
+    box-shadow: 0 0 10px rgba(0, 212, 255, 0.2);
+    border-color: var(--accent-cyan);
+    color: var(--accent-cyan);
+}
+
+/* Metric Cards */
+[data-testid="stMetricValue"] {
+    color: var(--accent-cyan) !important;
+}
+
+/* Code Blocks */
+pre, code {
+    font-family: 'Fira Code', 'Courier New', monospace;
+}

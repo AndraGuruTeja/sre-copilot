@@ -1,0 +1,59 @@
+# =============================================================================
+# Kubernetes ConfigMap for AI-Powered SRE Copilot
+# Non-sensitive configuration values for the application
+# Secrets (API keys, passwords) should be stored in Kubernetes Secrets
+# =============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sre-copilot-config
+  namespace: sre-copilot
+  labels:
+    app: sre-copilot
+    component: config
+    version: "1.0.0"
+  annotations:
+    description: "Application configuration for SRE Copilot (non-sensitive values)"
+    last-updated: "2024-01-01"
+data:
+  # ---------------------------------------------------------------------------
+  # ChromaDB Vector Database Connection
+  # ---------------------------------------------------------------------------
+  CHROMA_HOST: "chromadb-service"
+  CHROMA_PORT: "8001"
+  CHROMA_COLLECTION: "sre_knowledge_base"
+
+  # ---------------------------------------------------------------------------
+  # Observability Stack URLs
+  # ---------------------------------------------------------------------------
+  PROMETHEUS_URL: "http://prometheus:9090"
+  LOKI_URL: "http://loki:3100"
+  GRAFANA_URL: "http://grafana:3000"
+
+  # ---------------------------------------------------------------------------
+  # Application Settings
+  # ---------------------------------------------------------------------------
+  LOG_LEVEL: "INFO"
+  DEBUG: "false"
+  API_HOST: "0.0.0.0"
+  API_PORT: "8000"
+
+  # ---------------------------------------------------------------------------
+  # Google Gemini AI Model Configuration
+  # ---------------------------------------------------------------------------
+  GEMINI_MODEL: "gemini-1.5-pro"
+  GEMINI_EMBEDDING_MODEL: "models/text-embedding-004"
+
+  # ---------------------------------------------------------------------------
+  # RAG Pipeline Settings
+  # ---------------------------------------------------------------------------
+  CHUNK_SIZE: "1000"
+  CHUNK_OVERLAP: "200"
+  RETRIEVER_TOP_K: "5"
+  MAX_TOKENS: "8192"
+  TEMPERATURE: "0.1"
+
+  # ---------------------------------------------------------------------------
+  # CORS and Security
+  # ---------------------------------------------------------------------------
+  CORS_ORIGINS: "http://sre-copilot-frontend-service:8501,https://sre-copilot.example.com"

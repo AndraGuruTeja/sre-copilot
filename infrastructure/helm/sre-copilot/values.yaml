@@ -1,0 +1,313 @@
+# =============================================================================
+# Helm Values for AI-Powered SRE Copilot
+# Override these defaults with: helm install sre-copilot . -f custom-values.yaml
+# =============================================================================
+
+# =============================================================================
+# Global Settings
+# =============================================================================
+global:
+  namespace: sre-copilot
+  environment: production
+  imagePullPolicy: Always
+  # Image pull secrets for private registries
+  imagePullSecrets: []
+  # Global labels added to all resources
+  labels:
+    app: sre-copilot
+    managed-by: helm
+
+# =============================================================================
+# Backend Service Configuration
+# =============================================================================
+backend:
+  # Number of backend replicas
+  replicaCount: 2
+
+  image:
+    repository: sre-copilot-backend
+    tag: "latest"
+    pullPolicy: Always
+
+  service:
+    type: ClusterIP
+    port: 8000
+    targetPort: 8000
+
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "1000m"
+      memory: "2Gi"
+
+  # Health check probe configuration
+  probes:
+    liveness:
+      path: /health/live
+      initialDelaySeconds: 30
+      periodSeconds: 30
+      timeoutSeconds: 5
+      failureThreshold: 3
+    readiness:
+      path: /health/ready
+      initialDelaySeconds: 15
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 3
+    startup:
+      path: /health/live
+      initialDelaySeconds: 10
+      periodSeconds: 10
+      failureThreshold: 12
+
+  # Persistent storage
+  persistence:
+    enabled: true
+    size: 5Gi
+    storageClass: standard
+    mountPath: /app/data
+
+  # Rolling update strategy
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+
+# =============================================================================
+# Frontend Service Configuration
+# =============================================================================
+frontend:
+  replicaCount: 1
+
+  image:
+    repository: sre-copilot-frontend
+    tag: "latest"
+    pullPolicy: Always
+
+  service:
+    type: ClusterIP
+    port: 8501
+    targetPort: 8501
+    # Sticky sessions for Streamlit WebSocket connections
+    sessionAffinity: ClientIP
+    sessionAffinityTimeoutSeconds: 3600
+
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "256Mi"
+    limits:
+      cpu: "500m"
+      memory: "1Gi"
+
+  probes:
+    liveness:
+      path: /_stcore/health
+      initialDelaySeconds: 30
+      periodSeconds: 30
+    readiness:
+      path: /_stcore/health
+      initialDelaySeconds: 15
+      periodSeconds: 10
+
+# =============================================================================
+# ChromaDB Vector Database Configuration
+# =============================================================================
+chromadb:
+  replicaCount: 1
+
+  image:
+    repository: chromadb/chroma
+    tag: "0.5.0"
+    pullPolicy: IfNotPresent
+
+  service:
+    type: ClusterIP
+    port: 8001         # External port
+    targetPort: 8000   # Container port
+
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "1000m"
+      memory: "2Gi"
+
+  persistence:
+    enabled: true
+    size: 10Gi
+    storageClass: standard
+    mountPath: /chroma/chroma
+
+  env:
+    ANONYMIZED_TELEMETRY: "false"
+    IS_PERSISTENT: "true"
+    CHROMA_SERVER_HOST: "0.0.0.0"
+    CHROMA_SERVER_HTTP_PORT: "8000"
+
+# =============================================================================
+# Ingress Configuration
+# =============================================================================
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "120"
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+
+  hosts:
+    - host: sre-copilot.example.com
+      paths:
+        - path: /api/
+          pathType: Prefix
+          service: backend
+        - path: /
+          pathType: Prefix
+          service: frontend
+
+  tls:
+    - secretName: sre-copilot-tls
+      hosts:
+        - sre-copilot.example.com
+
+# =============================================================================
+# Autoscaling (HPA) Configuration
+# =============================================================================
+autoscaling:
+  backend:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+    # Scale-up behavior
+    scaleUpStabilizationWindowSeconds: 60
+    # Scale-down behavior (conservative)
+    scaleDownStabilizationWindowSeconds: 300
+
+  frontend:
+    enabled: false   # Usually no need to autoscale Streamlit
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilizationPercentage: 70
+
+# =============================================================================
+# Application Environment Variables
+# =============================================================================
+env:
+  # Google Gemini Configuration
+  GEMINI_MODEL: "gemini-1.5-pro"
+  GEMINI_EMBEDDING_MODEL: "models/text-embedding-004"
+
+  # ChromaDB Connection (overrides configmap for helm deploys)
+  CHROMA_HOST: "chromadb-service"
+  CHROMA_PORT: "8001"
+  CHROMA_COLLECTION: "sre_knowledge_base"
+
+  # Observability
+  PROMETHEUS_URL: "http://prometheus:9090"
+  LOKI_URL: "http://loki:3100"
+  GRAFANA_URL: "http://grafana:3000"
+
+  # Application Settings
+  LOG_LEVEL: "INFO"
+  DEBUG: "false"
+  API_HOST: "0.0.0.0"
+  API_PORT: "8000"
+
+  # RAG Settings
+  CHUNK_SIZE: "1000"
+  CHUNK_OVERLAP: "200"
+  RETRIEVER_TOP_K: "5"
+  MAX_TOKENS: "8192"
+  TEMPERATURE: "0.1"
+
+# =============================================================================
+# Secrets Configuration
+# WARNING: Do NOT commit real secrets here. Use external secret management
+# (e.g., HashiCorp Vault, GCP Secret Manager, AWS Secrets Manager)
+# =============================================================================
+secrets:
+  # These will be base64-encoded and stored as Kubernetes Secrets
+  googleApiKey: ""    # Set via --set secrets.googleApiKey=your-key or external secrets
+  apiKey: ""          # Set via --set secrets.apiKey=your-key or external secrets
+
+  # External secrets integration (e.g., External Secrets Operator)
+  externalSecrets:
+    enabled: false
+    secretStoreName: vault-backend
+    refreshInterval: 1h
+
+# =============================================================================
+# Monitoring Stack Configuration
+# =============================================================================
+monitoring:
+  prometheus:
+    enabled: true
+    # Scrape interval for backend metrics
+    scrapeInterval: 15s
+    # Deploy Prometheus as part of this chart (set false if using external)
+    deploy: false
+
+  grafana:
+    enabled: true
+    adminPassword: admin    # Change this in production!
+    deploy: false           # Set true to deploy Grafana via this chart
+
+  loki:
+    enabled: true
+    deploy: false           # Set true to deploy Loki via this chart
+
+# =============================================================================
+# Pod Scheduling Configuration
+# =============================================================================
+# Node selector - schedule on specific node types
+nodeSelector: {}
+# Example:
+# nodeSelector:
+#   cloud.google.com/gke-nodepool: sre-copilot-pool
+
+# Tolerations - allow scheduling on tainted nodes
+tolerations: []
+# Example:
+# tolerations:
+#   - key: dedicated
+#     operator: Equal
+#     value: sre-copilot
+#     effect: NoSchedule
+
+# Affinity rules for pod placement
+affinity: {}
+# Example:
+# affinity:
+#   nodeAffinity:
+#     requiredDuringSchedulingIgnoredDuringExecution:
+#       nodeSelectorTerms:
+#         - matchExpressions:
+#             - key: kubernetes.io/arch
+#               operator: In
+#               values:
+#                 - amd64
+
+# =============================================================================
+# Network Policy
+# =============================================================================
+networkPolicy:
+  enabled: false   # Enable to restrict pod-to-pod communication
+
+# =============================================================================
+# Pod Disruption Budget
+# =============================================================================
+podDisruptionBudget:
+  backend:
+    enabled: true
+    minAvailable: 1    # Always keep at least 1 backend pod during disruptions
+  frontend:
+    enabled: false

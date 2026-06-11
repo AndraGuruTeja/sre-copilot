@@ -1,0 +1,263 @@
+# =============================================================================
+# Kubernetes Deployment + Service for SRE Copilot Backend (FastAPI)
+# Includes: rolling updates, health probes, resource limits, Prometheus annotations
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Backend Deployment
+# -----------------------------------------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sre-copilot-backend
+  namespace: sre-copilot
+  labels:
+    app: sre-copilot
+    component: backend
+    version: "1.0.0"
+  annotations:
+    deployment.kubernetes.io/revision: "1"
+    description: "FastAPI backend for the AI-Powered SRE Copilot"
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: sre-copilot
+      component: backend
+  # Rolling update strategy - zero downtime deployments
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1            # Allow 1 extra pod during updates
+      maxUnavailable: 0      # Never reduce below desired count during update
+  template:
+    metadata:
+      labels:
+        app: sre-copilot
+        component: backend
+        version: "1.0.0"
+      annotations:
+        # Prometheus scraping configuration
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+        # Force pod restart when configmap changes
+        checksum/config: "{{ include (print $.Template.BasePath \"/configmap.yaml\") . | sha256sum }}"
+    spec:
+      # Graceful termination
+      terminationGracePeriodSeconds: 60
+
+      # Security context for the pod
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+
+      # Service account for workload identity
+      serviceAccountName: sre-copilot-backend-sa
+
+      containers:
+        - name: backend
+          image: sre-copilot-backend:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+
+          # ---------------------------------------------------------------------------
+          # Environment variables from ConfigMap and Secrets
+          # ---------------------------------------------------------------------------
+          envFrom:
+            - configMapRef:
+                name: sre-copilot-config
+
+          env:
+            # Sensitive values from Kubernetes Secrets
+            - name: GOOGLE_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: sre-copilot-secrets
+                  key: GOOGLE_API_KEY
+            - name: API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: sre-copilot-secrets
+                  key: API_KEY
+            # Pod metadata for logging
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+
+          # ---------------------------------------------------------------------------
+          # Resource Requests and Limits
+          # ---------------------------------------------------------------------------
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "2Gi"
+
+          # ---------------------------------------------------------------------------
+          # Liveness Probe - Restart pod if this fails
+          # Checks that the FastAPI server is accepting connections
+          # ---------------------------------------------------------------------------
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+            successThreshold: 1
+            failureThreshold: 3
+
+          # ---------------------------------------------------------------------------
+          # Readiness Probe - Remove from load balancer if this fails
+          # Checks that backend + ChromaDB connection is healthy
+          # ---------------------------------------------------------------------------
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 5
+            successThreshold: 1
+            failureThreshold: 3
+
+          # ---------------------------------------------------------------------------
+          # Startup Probe - Give the app time to start up
+          # ---------------------------------------------------------------------------
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            successThreshold: 1
+            failureThreshold: 12   # Allow up to 2 minutes for startup
+
+          # Persistent volume for data storage
+          volumeMounts:
+            - name: data-volume
+              mountPath: /app/data
+
+          # Security context for container
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop:
+                - ALL
+
+      volumes:
+        - name: data-volume
+          persistentVolumeClaim:
+            claimName: backend-data-pvc
+
+      # Topology spread for high availability
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: sre-copilot
+              component: backend
+
+      # Anti-affinity to spread pods across nodes
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: component
+                      operator: In
+                      values:
+                        - backend
+                topologyKey: kubernetes.io/hostname
+
+---
+# -----------------------------------------------------------------------------
+# Backend Service - ClusterIP for internal access
+# -----------------------------------------------------------------------------
+apiVersion: v1
+kind: Service
+metadata:
+  name: sre-copilot-backend-service
+  namespace: sre-copilot
+  labels:
+    app: sre-copilot
+    component: backend
+    version: "1.0.0"
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8000"
+    prometheus.io/path: "/metrics"
+    description: "ClusterIP service for the SRE Copilot backend"
+spec:
+  type: ClusterIP
+  selector:
+    app: sre-copilot
+    component: backend
+  ports:
+    - name: http
+      protocol: TCP
+      port: 8000
+      targetPort: http
+  sessionAffinity: None
+
+---
+# -----------------------------------------------------------------------------
+# ServiceAccount for workload identity
+# -----------------------------------------------------------------------------
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sre-copilot-backend-sa
+  namespace: sre-copilot
+  labels:
+    app: sre-copilot
+    component: backend
+  annotations:
+    # GKE Workload Identity annotation (update with your project)
+    iam.gke.io/gcp-service-account: "sre-copilot-backend@YOUR_PROJECT_ID.iam.gserviceaccount.com"
+
+---
+# -----------------------------------------------------------------------------
+# PersistentVolumeClaim for backend data
+# -----------------------------------------------------------------------------
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: backend-data-pvc
+  namespace: sre-copilot
+  labels:
+    app: sre-copilot
+    component: backend
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: standard
